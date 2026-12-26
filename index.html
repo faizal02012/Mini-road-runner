@@ -1,0 +1,831 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mini Lane Runner</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: #111827;
+      color: #fff;
+      font-family: Arial, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      gap: 10px;
+      padding: 10px;
+    }
+
+    canvas {
+      background: #1f2937;
+      border: 3px solid #38bdf8;
+      border-radius: 12px;
+      touch-action: none;
+      max-width: 100%;
+    }
+
+    .controls {
+      display: flex;
+      gap: 12px;
+    }
+
+    button {
+      padding: 10px 18px;
+      border: none;
+      border-radius: 10px;
+      background: #38bdf8;
+      color: #0f172a;
+      font-size: 16px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+
+    #restartBtn {
+      background: #22c55e;
+      color: #052e16;
+    }
+  </style>
+</head>
+<body>
+  <h2>Mini Lane Runner</h2>
+  <canvas id="game" width="360" height="520"></canvas>
+
+  <div class="controls">
+    <button id="leftBtn">←</button>
+    <button id="jumpBtn">↑ Jump</button>
+    <button id="rightBtn">→</button>
+  </div>
+
+  <button id="restartBtn" style="display:none;">Restart</button>
+
+  <script>
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+
+    const leftBtn = document.getElementById("leftBtn");
+    const rightBtn = document.getElementById("rightBtn");
+    const jumpBtn = document.getElementById("jumpBtn");
+    const restartBtn = document.getElementById("restartBtn");
+
+    const lanes = [60, 180, 300];
+    let currentLane = 1;
+    let playerX = lanes[currentLane];
+    let playerY = 420;
+    let vy = 0;
+    let isGrounded = true;
+
+    const gravity = 0.9;
+    const jumpPower = -16;
+
+    let speed = 5;
+    let score = 0;
+    let coins = 0;
+    let bestScore = Number(localStorage.getItem("runnerBest") || 0);
+    let gameOver = false;
+
+    const obstacles = [];
+    const coinList = [];
+    let spawnTimer = 0;
+
+    function resetGame() {
+      currentLane = 1;
+      playerX = lanes[currentLane];
+      playerY = 420;
+      vy = 0;
+      isGrounded = true;
+      speed = 5;
+      score = 0;
+      coins = 0;
+      gameOver = false;
+      obstacles.length = 0;
+      coinList.length = 0;
+      spawnTimer = 0;
+      restartBtn.style.display = "none";
+      loop();
+    }
+
+    function moveLane(dir) {
+      if (gameOver) return;
+      currentLane = Math.max(0, Math.min(2, currentLane + dir));
+    }
+
+    function jump() {
+      if (gameOver) return;
+      if (isGrounded) {
+        vy = jumpPower;
+        isGrounded = false;
+      }
+    }
+
+    leftBtn.addEventListener("click", () => moveLane(-1));
+    rightBtn.addEventListener("click", () => moveLane(1));
+    jumpBtn.addEventListener("click", jump);
+    restartBtn.addEventListener("click", resetGame);
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowLeft" || e.key.toLowerCase() === "a") moveLane(-1);
+      if (e.key === "ArrowRight" || e.key.toLowerCase() === "d") moveLane(1);
+      if (e.key === "ArrowUp" || e.key === " ") {
+        e.preventDefault();
+        jump();
+      }
+    });
+
+    let touchStartX = 0, touchStartY = 0;
+    canvas.addEventListener("touchstart", (e) => {
+      touchStartX = e.touches[0].clientX;
+      touchStartY = e.touches[0].clientY;
+    }, { passive: true });
+
+    canvas.addEventListener("touchend", (e) => {
+      const dx = e.changedTouches[0].clientX - touchStartX;
+      const dy = e.changedTouches[0].clientY - touchStartY;
+      if (Math.abs(dx) > Math.abs(dy)) {
+        if (dx > 25) moveLane(1);
+        else if (dx < -25) moveLane(-1);
+      } else if (dy < -25) {
+        jump();
+      }
+    }, { passive: true });
+
+    function spawnStuff() {
+      const safeLane = Math.floor(Math.random() * 3);
+      for (let i = 0; i < 3; i++) {
+        if (i === safeLane) {
+          if (Math.random() < 0.7) {
+            coinList.push({ x: lanes[i], y: -30, r: 12 });
+          }
+        } else if (Math.random() < 0.55) {
+          obstacles.push({ x: lanes[i] - 25, y: -50, w: 50, h: 50 });
+        }
+      }
+    }
+
+    function rectHit(ax, ay, aw, ah, bx, by, bw, bh) {
+      return ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
+    }
+
+    function update() {
+      playerX += (lanes[currentLane] - playerX) * 0.22;
+
+      vy += gravity;
+      playerY += vy;
+      if (playerY >= 420) {
+        playerY = 420;
+        vy = 0;
+        isGrounded = true;
+      }
+
+      speed = Math.min(13, speed + 0.0025);
+      score += 0.1;
+
+      spawnTimer++;
+      if (spawnTimer > Math.max(45, 85 - speed * 3)) {
+        spawnStuff();
+        spawnTimer = 0;
+      }
+
+      for (let i = obstacles.length - 1; i >= 0; i--) {
+        const o = obstacles[i];
+        o.y += speed;
+
+        if (rectHit(playerX - 20, playerY, 40, 48, o.x, o.y, o.w, o.h)) {
+          gameOver = true;
+          const finalScore = Math.floor(score);
+          if (finalScore > bestScore) {
+            bestScore = finalScore;
+            localStorage.setItem("runnerBest", String(bestScore));
+          }
+          restartBtn.style.display = "inline-block";
+        }
+        if (o.y > canvas.height + 60) obstacles.splice(i, 1);
+      }
+
+      for (let i = coinList.length - 1; i >= 0; i--) {
+        const c = coinList[i];
+        c.y += speed;
+
+        const dist = Math.hypot(playerX - c.x, (playerY + 24) - c.y);
+        if (dist < c.r + 24) {
+          coins += 1;
+          score += 10;
+          coinList.splice(i, 1);
+          continue;
+        }
+        if (c.y > canvas.height + 40) coinList.splice(i, 1);
+      }
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      ctx.strokeStyle = "#4b5563";
+      ctx.setLineDash([16, 16]);
+      ctx.beginPath();
+      ctx.moveTo(120, 0); ctx.lineTo(120, canvas.height);
+      ctx.moveTo(240, 0); ctx.lineTo(240, canvas.height);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      for (const c of coinList) {
+        ctx.fillStyle = "#facc15";
+        ctx.beginPath();
+        ctx.arc(c.x, c.y, c.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      for (const o of obstacles) {
+        ctx.fillStyle = "#ef4444";
+        ctx.fillRect(o.x, o.y, o.w, o.h);
+      }
+
+      ctx.fillStyle = "#38bdf8";
+      ctx.fillRect(playerX - 20, playerY, 40, 48);
+
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 15px Arial";
+      ctx.fillText(`Score: ${Math.floor(score)}`, 12, 26);
+      ctx.fillText(`Best: ${bestScore}`, 138, 26);
+      ctx.fillText(`Coins: ${coins}`, 275, 26);
+
+      if (gameOver) {
+        ctx.fillStyle = "rgba(0,0,0,0.68)";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = "#f87171";
+        ctx.font = "bold 32px Arial";
+        ctx.fillText("GAME OVER", 82, 230);
+        ctx.fillStyle = "#fff";
+        ctx.font = "20px Arial";
+        ctx.fillText(`Score: ${Math.floor(score)}`, 128, 270);
+        ctx.fillText(`Best: ${bestScore}`, 128, 302);
+      }
+    }
+
+    function loop() {
+      update();
+      draw();
+      if (!gameOver) requestAnimationFrame(loop);
+    }
+
+    loop();
+  </script>
+</body>
+</html>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mini Lane Runner</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: #111827;
+      color: #fff;
+      font-family: Arial, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      gap: 10px;
+      padding: 10px;
+    }
+
+    canvas {
+      background: #1f2937;
+      border: 3px solid #38bdf8;
+      border-radius: 12px;
+      touch-action: none;
+      max-width: 100%;
+    }
+
+    .controls {
+      display: flex;
+      gap: 12px;
+    }
+
+    button {
+      padding: 10px 18px;
+      border: none;
+      border-radius: 10px;
+      background: #38bdf8;
+      color: #0f172a;
+      font-size: 16px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+
+    #restartBtn {
+      background: #22c55e;
+      color: #052e16;
+    }
+  </style>
+</head>
+<body>
+  <h2>Mini Lane Runner</h2>
+  <canvas id="game" width="360" height="520"></canvas>
+
+  <div class="controls">
+    <button id="leftBtn">←</button>
+    <button id="jumpBtn">↑ Jump</button>
+    <button id="rightBtn">→</button>
+  </div>
+
+  <button id="restartBtn" style="display:none;">Restart</button>
+
+  <script>
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+
+    const leftBtn = document.getElementById("leftBtn");
+    const rightBtn = document.getElementById("rightBtn");
+    const jumpBtn = document.getElementById("jumpBtn");
+    const restartBtn = document.getElementById("restartBtn");
+
+    const lanes = [60, 180, 300];
+    let currentLane = 1;
+    let playerX = lanes[currentLane];
+    let playerY = 420;
+    let vy = 0;
+    let isGrounded = true;
+
+    const gravity = 0.9;
+    const jumpPower = -16;
+
+    let speed = 5;
+    let score = 0;
+    let coins = 0;
+    let bestScore = Number(localStorage.getItem("runnerBest") || 0);
+    let gameOver = false;
+
+    const obstacles = [];
+    const coinList = [];
+    let spawnTimer = 0;
+
+    function resetGame() {
+      currentLane = 1;
+      playerX = lanes[currentLane];
+      playerY = 420;
+      vy = 0;
+      isGrounded = true;
+      speed = 5;
+      score = 0;
+      coins = 0;
+      gameOver = false;
+      obstacles.length = 0;
+      coinList.length = 0;
+      spawnTimer = 0;
+      restartBtn.style.display = "none";
+      loop();
+    }
+
+    function moveLane(dir) {
+      if (gameOver) return;
+      currentLane = Math.max(0, Math.min(2, currentLane + dir));
+    }
+
+    function jump() {
+      if (gameOver) return;
+      if (isGrounded) {
+        vy = jumpPower;
+        isGrounded = false;
+      }
+    }
+
+    leftBtn.addEventListener("click", () => moveLane(-1));
+    rightBtn.addEventListener("click", () => moveLane(1));
+    jumpBtn.addEventListener("click", jump);
+    restartBtn.addEventListener("click", resetGame);
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowLeft" || e.key.toLowerCase() === "a") moveLane(-1);
+      if (e.key === "ArrowRight" || e.key.toLowerCase() === "d") moveLane(1);
+      if (e.key === "ArrowUp" || e.key === " ") {
+        e.preventDefault();
+        jump();
+      }
+    });
+
+    let touchStartX = 0, touchStartY = 0;
+    canvas.addEventListener("touchstart", (e) => {
+      touchStartX = e.touches[0].clientX;
+      touchStartY = e.touches[0].clientY;
+    }, { passive: true });
+
+    canvas.addEventListener("touchend", (e) => {
+      const dx = e.changedTouches[0].clientX - touchStartX;
+      const dy = e.changedTouches[0].clientY - touchStartY;
+      if (Math.abs(dx) > Math.abs(dy)) {
+        if (dx > 25) moveLane(1);
+        else if (dx < -25) moveLane(-1);
+      } else if (dy < -25) {
+        jump();
+      }
+    }, { passive: true });
+
+    function spawnStuff() {
+      const safeLane = Math.floor(Math.random() * 3);
+      for (let i = 0; i < 3; i++) {
+        if (i === safeLane) {
+          if (Math.random() < 0.7) {
+            coinList.push({ x: lanes[i], y: -30, r: 12 });
+          }
+        } else if (Math.random() < 0.55) {
+          obstacles.push({ x: lanes[i] - 25, y: -50, w: 50, h: 50 });
+        }
+      }
+    }
+
+    function rectHit(ax, ay, aw, ah, bx, by, bw, bh) {
+      return ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
+    }
+
+    function update() {
+      playerX += (lanes[currentLane] - playerX) * 0.22;
+
+      vy += gravity;
+      playerY += vy;
+      if (playerY >= 420) {
+        playerY = 420;
+        vy = 0;
+        isGrounded = true;
+      }
+
+      speed = Math.min(13, speed + 0.0025);
+      score += 0.1;
+
+      spawnTimer++;
+      if (spawnTimer > Math.max(45, 85 - speed * 3)) {
+        spawnStuff();
+        spawnTimer = 0;
+      }
+
+      for (let i = obstacles.length - 1; i >= 0; i--) {
+        const o = obstacles[i];
+        o.y += speed;
+
+        if (rectHit(playerX - 20, playerY, 40, 48, o.x, o.y, o.w, o.h)) {
+          gameOver = true;
+          const finalScore = Math.floor(score);
+          if (finalScore > bestScore) {
+            bestScore = finalScore;
+            localStorage.setItem("runnerBest", String(bestScore));
+          }
+          restartBtn.style.display = "inline-block";
+        }
+        if (o.y > canvas.height + 60) obstacles.splice(i, 1);
+      }
+
+      for (let i = coinList.length - 1; i >= 0; i--) {
+        const c = coinList[i];
+        c.y += speed;
+
+        const dist = Math.hypot(playerX - c.x, (playerY + 24) - c.y);
+        if (dist < c.r + 24) {
+          coins += 1;
+          score += 10;
+          coinList.splice(i, 1);
+          continue;
+        }
+        if (c.y > canvas.height + 40) coinList.splice(i, 1);
+      }
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      ctx.strokeStyle = "#4b5563";
+      ctx.setLineDash([16, 16]);
+      ctx.beginPath();
+      ctx.moveTo(120, 0); ctx.lineTo(120, canvas.height);
+      ctx.moveTo(240, 0); ctx.lineTo(240, canvas.height);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      for (const c of coinList) {
+        ctx.fillStyle = "#facc15";
+        ctx.beginPath();
+        ctx.arc(c.x, c.y, c.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      for (const o of obstacles) {
+        ctx.fillStyle = "#ef4444";
+        ctx.fillRect(o.x, o.y, o.w, o.h);
+      }
+
+      ctx.fillStyle = "#38bdf8";
+      ctx.fillRect(playerX - 20, playerY, 40, 48);
+
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 15px Arial";
+      ctx.fillText(`Score: ${Math.floor(score)}`, 12, 26);
+      ctx.fillText(`Best: ${bestScore}`, 138, 26);
+      ctx.fillText(`Coins: ${coins}`, 275, 26);
+
+      if (gameOver) {
+        ctx.fillStyle = "rgba(0,0,0,0.68)";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = "#f87171";
+        ctx.font = "bold 32px Arial";
+        ctx.fillText("GAME OVER", 82, 230);
+        ctx.fillStyle = "#fff";
+        ctx.font = "20px Arial";
+        ctx.fillText(`Score: ${Math.floor(score)}`, 128, 270);
+        ctx.fillText(`Best: ${bestScore}`, 128, 302);
+      }
+    }
+
+    function loop() {
+      update();
+      draw();
+      if (!gameOver) requestAnimationFrame(loop);
+    }
+
+    loop();
+  </script>
+</body>
+</html>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mini Lane Runner</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: #111827;
+      color: #fff;
+      font-family: Arial, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      gap: 10px;
+      padding: 10px;
+    }
+
+    canvas {
+      background: #1f2937;
+      border: 3px solid #38bdf8;
+      border-radius: 12px;
+      touch-action: none;
+      max-width: 100%;
+    }
+
+    .controls {
+      display: flex;
+      gap: 12px;
+    }
+
+    button {
+      padding: 10px 18px;
+      border: none;
+      border-radius: 10px;
+      background: #38bdf8;
+      color: #0f172a;
+      font-size: 16px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+
+    #restartBtn {
+      background: #22c55e;
+      color: #052e16;
+    }
+  </style>
+</head>
+<body>
+  <h2>Mini Lane Runner</h2>
+  <canvas id="game" width="360" height="520"></canvas>
+
+  <div class="controls">
+    <button id="leftBtn">←</button>
+    <button id="jumpBtn">↑ Jump</button>
+    <button id="rightBtn">→</button>
+  </div>
+
+  <button id="restartBtn" style="display:none;">Restart</button>
+
+  <script>
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+
+    const leftBtn = document.getElementById("leftBtn");
+    const rightBtn = document.getElementById("rightBtn");
+    const jumpBtn = document.getElementById("jumpBtn");
+    const restartBtn = document.getElementById("restartBtn");
+
+    const lanes = [60, 180, 300];
+    let currentLane = 1;
+    let playerX = lanes[currentLane];
+    let playerY = 420;
+    let vy = 0;
+    let isGrounded = true;
+
+    const gravity = 0.9;
+    const jumpPower = -16;
+
+    let speed = 5;
+    let score = 0;
+    let coins = 0;
+    let bestScore = Number(localStorage.getItem("runnerBest") || 0);
+    let gameOver = false;
+
+    const obstacles = [];
+    const coinList = [];
+    let spawnTimer = 0;
+
+    function resetGame() {
+      currentLane = 1;
+      playerX = lanes[currentLane];
+      playerY = 420;
+      vy = 0;
+      isGrounded = true;
+      speed = 5;
+      score = 0;
+      coins = 0;
+      gameOver = false;
+      obstacles.length = 0;
+      coinList.length = 0;
+      spawnTimer = 0;
+      restartBtn.style.display = "none";
+      loop();
+    }
+
+    function moveLane(dir) {
+      if (gameOver) return;
+      currentLane = Math.max(0, Math.min(2, currentLane + dir));
+    }
+
+    function jump() {
+      if (gameOver) return;
+      if (isGrounded) {
+        vy = jumpPower;
+        isGrounded = false;
+      }
+    }
+
+    leftBtn.addEventListener("click", () => moveLane(-1));
+    rightBtn.addEventListener("click", () => moveLane(1));
+    jumpBtn.addEventListener("click", jump);
+    restartBtn.addEventListener("click", resetGame);
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowLeft" || e.key.toLowerCase() === "a") moveLane(-1);
+      if (e.key === "ArrowRight" || e.key.toLowerCase() === "d") moveLane(1);
+      if (e.key === "ArrowUp" || e.key === " ") {
+        e.preventDefault();
+        jump();
+      }
+    });
+
+    let touchStartX = 0, touchStartY = 0;
+    canvas.addEventListener("touchstart", (e) => {
+      touchStartX = e.touches[0].clientX;
+      touchStartY = e.touches[0].clientY;
+    }, { passive: true });
+
+    canvas.addEventListener("touchend", (e) => {
+      const dx = e.changedTouches[0].clientX - touchStartX;
+      const dy = e.changedTouches[0].clientY - touchStartY;
+      if (Math.abs(dx) > Math.abs(dy)) {
+        if (dx > 25) moveLane(1);
+        else if (dx < -25) moveLane(-1);
+      } else if (dy < -25) {
+        jump();
+      }
+    }, { passive: true });
+
+    function spawnStuff() {
+      const safeLane = Math.floor(Math.random() * 3);
+      for (let i = 0; i < 3; i++) {
+        if (i === safeLane) {
+          if (Math.random() < 0.7) {
+            coinList.push({ x: lanes[i], y: -30, r: 12 });
+          }
+        } else if (Math.random() < 0.55) {
+          obstacles.push({ x: lanes[i] - 25, y: -50, w: 50, h: 50 });
+        }
+      }
+    }
+
+    function rectHit(ax, ay, aw, ah, bx, by, bw, bh) {
+      return ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
+    }
+
+    function update() {
+      playerX += (lanes[currentLane] - playerX) * 0.22;
+
+      vy += gravity;
+      playerY += vy;
+      if (playerY >= 420) {
+        playerY = 420;
+        vy = 0;
+        isGrounded = true;
+      }
+
+      speed = Math.min(13, speed + 0.0025);
+      score += 0.1;
+
+      spawnTimer++;
+      if (spawnTimer > Math.max(45, 85 - speed * 3)) {
+        spawnStuff();
+        spawnTimer = 0;
+      }
+
+      for (let i = obstacles.length - 1; i >= 0; i--) {
+        const o = obstacles[i];
+        o.y += speed;
+
+        if (rectHit(playerX - 20, playerY, 40, 48, o.x, o.y, o.w, o.h)) {
+          gameOver = true;
+          const finalScore = Math.floor(score);
+          if (finalScore > bestScore) {
+            bestScore = finalScore;
+            localStorage.setItem("runnerBest", String(bestScore));
+          }
+          restartBtn.style.display = "inline-block";
+        }
+        if (o.y > canvas.height + 60) obstacles.splice(i, 1);
+      }
+
+      for (let i = coinList.length - 1; i >= 0; i--) {
+        const c = coinList[i];
+        c.y += speed;
+
+        const dist = Math.hypot(playerX - c.x, (playerY + 24) - c.y);
+        if (dist < c.r + 24) {
+          coins += 1;
+          score += 10;
+          coinList.splice(i, 1);
+          continue;
+        }
+        if (c.y > canvas.height + 40) coinList.splice(i, 1);
+      }
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      ctx.strokeStyle = "#4b5563";
+      ctx.setLineDash([16, 16]);
+      ctx.beginPath();
+      ctx.moveTo(120, 0); ctx.lineTo(120, canvas.height);
+      ctx.moveTo(240, 0); ctx.lineTo(240, canvas.height);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      for (const c of coinList) {
+        ctx.fillStyle = "#facc15";
+        ctx.beginPath();
+        ctx.arc(c.x, c.y, c.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      for (const o of obstacles) {
+        ctx.fillStyle = "#ef4444";
+        ctx.fillRect(o.x, o.y, o.w, o.h);
+      }
+
+      ctx.fillStyle = "#38bdf8";
+      ctx.fillRect(playerX - 20, playerY, 40, 48);
+
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 15px Arial";
+      ctx.fillText(`Score: ${Math.floor(score)}`, 12, 26);
+      ctx.fillText(`Best: ${bestScore}`, 138, 26);
+      ctx.fillText(`Coins: ${coins}`, 275, 26);
+
+      if (gameOver) {
+        ctx.fillStyle = "rgba(0,0,0,0.68)";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = "#f87171";
+        ctx.font = "bold 32px Arial";
+        ctx.fillText("GAME OVER", 82, 230);
+        ctx.fillStyle = "#fff";
+        ctx.font = "20px Arial";
+        ctx.fillText(`Score: ${Math.floor(score)}`, 128, 270);
+        ctx.fillText(`Best: ${bestScore}`, 128, 302);
+      }
+    }
+
+    function loop() {
+      update();
+      draw();
+      if (!gameOver) requestAnimationFrame(loop);
+    }
+
+    loop();
+  </script>
+</body>
+</html>
